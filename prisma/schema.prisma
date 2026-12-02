@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ClinicStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+}
+
+enum UserRole {
+  CLINIC_ADMIN
+  RECEPTION
+  DOCTOR
+}
+
+enum DoctorAvailability {
+  AVAILABLE
+  ON_BREAK
+  OFFLINE
+}
+
+enum TokenSource {
+  RECEPTION
+  QR_SELF
+}
+
+enum VisitType {
+  WALK_IN
+  APPOINTMENT
+  FOLLOW_UP
+}
+
+enum TokenPriority {
+  NORMAL
+  URGENT
+}
+
+enum TokenStatus {
+  PENDING_APPROVAL
+  WAITING
+  IN_CONSULTATION
+  ON_HOLD
+  SKIPPED
+  NO_SHOW
+  COMPLETED
+  TRANSFERRED
+  CANCELLED
+  EXPIRED_EOD
+}
+
+enum TokenAction {
+  REQUESTED
+  ISSUED
+  APPROVED
+  CALLED
+  RECALLED
+  HELD
+  REQUEUED
+  TRANSFERRED
+  UNDONE
+  COMPLETED
+  SKIPPED
+  NO_SHOW
+  CANCELLED
+  EXPIRED_EOD
+}
+
+model Clinic {
+  id               String       @id @default(uuid())
+  slug             String       @unique
+  name             String
+  phone            String?
+  address          String?
+  timezone         String       @default("Asia/Kolkata")
+  status           ClinicStatus @default(ACTIVE)
+  isQueueOpen      Boolean      @default(true)
+  qrCheckInKey     String       @unique
+  qrEnabled        Boolean      @default(true)
+  qrAutoIssueToken Boolean      @default(true)
+  qrRequirePin     Boolean      @default(false)
+  qrDailyPin       String?
+  maxDoctors       Int          @default(5)
+  maxDisplays      Int          @default(2)
+  maskPatientName  Boolean      @default(true)
+  voiceAnnounce    Boolean      @default(true)
+  tickerMessage    String       @default("Welcome to our clinic. Please watch the display monitor for your token number.")
+  queueVersion     Int          @default(1)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  users          User[]
+  doctors        DoctorProfile[]
+  displayScreens DisplayScreen[]
+  patients       Patient[]
+  tokens         QueueToken[]
+}
+
+model User {
+  id           String   @id @default(uuid())
+  clinicId     String
+  name         String
+  username     String
+  passwordHash String
+  role           UserRole
+  isActive       Boolean  @default(true)
+  sessionVersion Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctorProfile DoctorProfile?
+  tokenEvents   TokenEvent[]
+
+  @@unique([clinicId, username])
+  @@index([clinicId, role])
+}
+
+model DoctorProfile {
+  id             String             @id @default(uuid())
+  clinicId       String
+  userId         String             @unique
+  displayName    String
+  specialty      String             @default("General Medicine")
+  roomNumber     String
+  tokenPrefix    String
+  availability   DoctorAvailability @default(AVAILABLE)
+  avgConsultMins Int                @default(8)
+  isActive       Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  clinic Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokens QueueToken[]
+
+  @@unique([clinicId, tokenPrefix])
+  @@index([clinicId, isActive])
+}
+
+model DisplayScreen {
+  id              String   @id @default(uuid())
+  clinicId        String
+  name            String
+  displayKey      String   @unique
+  doctorFilterIds String[] @default([])
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+}
+
+model Patient {
+  id             String   @id @default(uuid())
+  clinicId       String
+  uhid           String
+  fullName       String
+  normalizedName String
+  phone          String
+  age            Int?
+  gender         String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  clinic Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  tokens QueueToken[]
+
+  @@unique([clinicId, uhid])
+  @@unique([clinicId, phone, normalizedName])
+  @@index([clinicId, phone])
+}
+
+model QueueToken {
+  id              String        @id @default(uuid())
+  clinicId        String
+  doctorId        String
+  patientId       String
+  queueDate       String
+  tokenNumber     Int
+  tokenCode       String
+  queueOrder      BigInt
+  source          TokenSource   @default(RECEPTION)
+  visitType       VisitType     @default(WALK_IN)
+  trackSecret     String        @unique
+  priority        TokenPriority @default(NORMAL)
+  status          TokenStatus   @default(WAITING)
+  notes           String?
+  transferredToId String?       @unique
+  recallCount     Int           @default(0)
+  calledAt        DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  doctor        DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient       Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  transferredTo QueueToken?   @relation("TokenTransfer", fields: [transferredToId], references: [id])
+  transferredFrom QueueToken? @relation("TokenTransfer")
+  events        TokenEvent[]
+
+  @@unique([clinicId, doctorId, queueDate, tokenNumber])
+  @@index([clinicId, queueDate, status])
+  @@index([clinicId, doctorId, queueDate, status, queueOrder])
+}
+
+model TokenEvent {
+  id          String      @id @default(uuid())
+  tokenId     String
+  actorUserId String?
+  action      TokenAction
+  note        String?
+  createdAt   DateTime    @default(now())
+
+  token     QueueToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  actorUser User?      @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tokenId, createdAt])
+}
