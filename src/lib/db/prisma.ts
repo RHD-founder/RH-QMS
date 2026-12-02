@@ -17,7 +17,7 @@ function buildPoolConfig(connectionString: string): PoolConfig {
     parsed.hostname === "127.0.0.1" ||
     parsed.hostname === "::1";
 
-  const defaultMax = process.env.VERCEL ? "3" : "6";
+  const defaultMax = process.env.VERCEL ? "1" : "6";
   const maxPool = Math.max(
     1,
     Math.min(20, Number.parseInt(process.env.DB_POOL_MAX || defaultMax, 10) || Number(defaultMax)),
@@ -38,12 +38,15 @@ function buildPoolConfig(connectionString: string): PoolConfig {
     ssl = { rejectUnauthorized: false };
   }
 
+  const isVercel = Boolean(process.env.VERCEL);
+
   return {
     connectionString: parsed.toString(),
     ssl,
     max: maxPool,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: isVercel ? 5_000 : 20_000,
+    connectionTimeoutMillis: 15_000,
+    allowExitOnIdle: isVercel,
   };
 }
 
@@ -51,14 +54,11 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-const adapter = new PrismaPg(buildPoolConfig(rawConnectionString));
-
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    adapter,
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+function createPrismaClient(): PrismaClient {
+  const adapter = new PrismaPg(buildPoolConfig(rawConnectionString!));
+  return new PrismaClient({ adapter });
 }
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+
+globalForPrisma.prisma = prisma;
