@@ -9,8 +9,10 @@
     "start": "next start",
     "lint": "eslint",
     "db:generate": "prisma generate",
+    "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
+    "db:migrate-data": "tsx scripts/migrate-db.ts",
     "clinic:ctl": "tsx scripts/clinic-ctl.ts"
   },
   "dependencies": {
